@@ -11,7 +11,7 @@ export function createFlagServer(store, adminKey) {
     if (req.method === 'GET' && url.pathname === '/evaluate') {
       const flag = store.flags.get(url.searchParams.get('key'));
       if (!flag) return send(res, 404, { error: 'flag not found' });
-      return send(res, 200, { key: flag.key, ...evaluate(flag, { userId: url.searchParams.get('user') }) });
+      return send(res, 200, { key: flag.key, ...evaluate(flag, { userId: url.searchParams.get('user'), tenantId: url.searchParams.get('tenant') }) });
     }
     if (req.headers.authorization !== `Bearer ${adminKey}`) return send(res, 401, { error: 'unauthorized' });
     if (req.method === 'GET' && url.pathname === '/flags') return send(res, 200, { flags: store.list() });

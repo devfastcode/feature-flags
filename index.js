@@ -8,6 +8,12 @@ export function validateFlag(flag) {
   if (typeof flag.rollout !== 'number' || flag.rollout < 0 || flag.rollout > 100) throw new RangeError('rollout must be between 0 and 100');
   if (flag.allowUsers && !Array.isArray(flag.allowUsers)) throw new TypeError('allowUsers must be an array');
   if (flag.denyUsers && !Array.isArray(flag.denyUsers)) throw new TypeError('denyUsers must be an array');
+  if (flag.allowTenants && !Array.isArray(flag.allowTenants)) throw new TypeError('allowTenants must be an array');
+  if (flag.denyTenants && !Array.isArray(flag.denyTenants)) throw new TypeError('denyTenants must be an array');
+  if (flag.variants) {
+    if (!Array.isArray(flag.variants) || !flag.variants.length || flag.variants.some(item => !item.name || !Number.isInteger(item.weight) || item.weight < 0)) throw new TypeError('variants need names and nonnegative integer weights');
+    if (flag.variants.reduce((sum, item) => sum + item.weight, 0) !== 100) throw new RangeError('variant weights must total 100');
+  }
   return flag;
 }
 
@@ -16,14 +22,23 @@ export function bucket(key, userId) {
   return hash.readUInt32BE(0) / 0x100000000 * 100;
 }
 
-export function evaluate(flag, { userId } = {}) {
+export function evaluate(flag, { userId, tenantId } = {}) {
   validateFlag(flag);
   if (!flag.enabled) return { enabled: false, reason: 'disabled' };
   if (userId && flag.denyUsers?.includes(userId)) return { enabled: false, reason: 'denied' };
-  if (userId && flag.allowUsers?.includes(userId)) return { enabled: true, reason: 'allowed' };
+  if (tenantId && flag.denyTenants?.includes(tenantId)) return { enabled: false, reason: 'tenant denied' };
+  const variant = () => {
+    if (!flag.variants) return {};
+    const position = bucket(`${flag.key}:variant`, userId ?? tenantId);
+    let total = 0;
+    for (const item of flag.variants) { total += item.weight; if (position < total) return { variant: item.name }; }
+    return { variant: flag.variants[flag.variants.length - 1].name };
+  };
+  if (userId && flag.allowUsers?.includes(userId)) return { enabled: true, reason: 'allowed', ...variant() };
+  if (tenantId && flag.allowTenants?.includes(tenantId)) return { enabled: true, reason: 'tenant allowed', ...variant() };
   if (!userId) return { enabled: false, reason: 'user required' };
   const enabled = bucket(flag.key, userId) < flag.rollout;
-  return { enabled, reason: enabled ? 'rollout' : 'outside rollout' };
+  return { enabled, reason: enabled ? 'rollout' : 'outside rollout', ...(enabled ? variant() : {}) };
 }
 
 export class FlagStore {

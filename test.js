@@ -30,3 +30,12 @@ test('persists flags and serves evaluations', async () => {
     assert.equal((await new FlagStore(file).load()).list().length, 1);
   } finally { server.close(); await rm(dir, { recursive: true, force: true }); }
 });
+
+test('assigns stable variants and respects tenant rules', () => {
+  const flag = { key: 'pricing-page', enabled: true, rollout: 100, allowTenants: ['internal'], denyTenants: ['blocked'], variants: [{ name: 'control', weight: 50 }, { name: 'new', weight: 50 }] };
+  const first = evaluate(flag, { userId: 'u1', tenantId: 'internal' });
+  assert.equal(first.enabled, true);
+  assert.equal(first.variant, evaluate(flag, { userId: 'u1', tenantId: 'internal' }).variant);
+  assert.equal(evaluate(flag, { userId: 'u1', tenantId: 'blocked' }).enabled, false);
+  assert.throws(() => evaluate({ ...flag, variants: [{ name: 'bad', weight: 40 }] }, { userId: 'u1' }), /total 100/);
+});
